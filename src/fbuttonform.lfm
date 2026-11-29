@@ -18,7 +18,7 @@ object frmButtonForm: TfrmButtonForm
     BevelOuter = bvNone
     TabOrder = 0
   end
-  object pnlButtons: TPanel
+   object pnlButtons: TPanel
     AnchorSideTop.Side = asrBottom
     Left = 8
     Height = 34
@@ -32,8 +32,26 @@ object frmButtonForm: TfrmButtonForm
     ClientHeight = 34
     ClientWidth = 593
     TabOrder = 1
-    object btnAddToQueue: TBitBtn
+    object btnOK: TBitBtn
       Left = 0
+      Height = 34
+      Top = 0
+      Width = 120
+      Align = alLeft
+      AutoSize = True
+      BorderSpacing.Right = 16
+      BorderSpacing.InnerBorder = 2
+      Caption = '&OK'
+      Constraints.MinHeight = 34
+      Constraints.MinWidth = 120
+      Default = True
+      Kind = bkOK
+      ModalResult = 1
+      OnClick = btnOKClick
+      TabOrder = 0
+    end
+    object btnAddToQueue: TBitBtn
+      Left = 136
       Height = 34
       Top = 0
       Width = 127
@@ -47,52 +65,34 @@ object frmButtonForm: TfrmButtonForm
       ImageIndex = 6
       ModalResult = 1
       OnClick = btnAddToQueueClick
-      TabOrder = 0
+      TabOrder = 1
     end
     object btnCreateSpecialQueue: TBitBtn
-      Left = 127
+      Left = 263
       Height = 34
       Top = 0
       Width = 23
       Align = alLeft
-      BorderSpacing.Right = 12
+      BorderSpacing.Right = 16
       Caption = '▾'
       Layout = blGlyphBottom
       OnClick = btnCreateSpecialQueueClick
       PopupMenu = pmQueuePopup
-      TabOrder = 1
+      TabOrder = 2
     end
     object btnCancel: TBitBtn
-      Left = 411
+      Left = 507
       Height = 34
       Top = 0
       Width = 86
       Align = alRight
       AutoSize = True
-      BorderSpacing.Left = 12
-      BorderSpacing.Right = 8
+      BorderSpacing.Left = 16
       BorderSpacing.InnerBorder = 2
       Cancel = True
       Caption = '&Cancel'
       Kind = bkCancel
       ModalResult = 2
-      TabOrder = 2
-    end
-    object btnOK: TBitBtn
-      Left = 505
-      Height = 34
-      Top = 0
-      Width = 88
-      Align = alRight
-      AutoSize = True
-      BorderSpacing.InnerBorder = 2
-      Caption = '&OK'
-      Constraints.MinHeight = 34
-      Constraints.MinWidth = 88
-      Default = True
-      Kind = bkOK
-      ModalResult = 1
-      OnClick = btnOKClick
       TabOrder = 3
     end
   end
