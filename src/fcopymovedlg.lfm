@@ -90,20 +90,25 @@ object frmCopyDlg: TfrmCopyDlg
     ClientHeight = 36
     ClientWidth = 596
     TabOrder = 2
-    object btnOptions: TButton
+    object btnOK: TBitBtn
       Left = 0
       Height = 36
       Top = 0
-      Width = 100
+      Width = 115
       Align = alLeft
       AutoSize = True
-      Caption = 'O&ptions'
-      Constraints.MinWidth = 100
-      OnClick = btnOptionsClick
+      BorderSpacing.InnerBorder = 2
+      Caption = 'OK'
+      Constraints.MinHeight = 34
+      Constraints.MinWidth = 115
+      Default = True
+      Kind = bkOK
+      ModalResult = 1
+      OnClick = btnOKClick
       TabOrder = 0
     end
     object btnAddToQueue: TBitBtn
-      Left = 268
+      Left = 247
       Height = 36
       Top = 0
       Width = 118
@@ -119,7 +124,7 @@ object frmCopyDlg: TfrmCopyDlg
       TabOrder = 1
     end
     object btnCreateSpecialQueue: TBitBtn
-      Left = 386
+      Left = 365
       Height = 36
       Top = 0
       Width = 23
@@ -131,23 +136,21 @@ object frmCopyDlg: TfrmCopyDlg
       PopupMenu = pmQueuePopup
       TabOrder = 2
     end
-    object btnCancel: TBitBtn
-      Left = 421
+    object btnOptions: TButton
+      Left = 400
       Height = 36
       Top = 0
-      Width = 79
+      Width = 100
       Align = alRight
       AutoSize = True
       BorderSpacing.Left = 12
       BorderSpacing.Right = 8
-      BorderSpacing.InnerBorder = 2
-      Cancel = True
-      Caption = '&Cancel'
-      Kind = bkCancel
-      ModalResult = 2
+      Caption = 'O&ptions'
+      Constraints.MinWidth = 100
+      OnClick = btnOptionsClick
       TabOrder = 3
     end
-    object btnOK: TBitBtn
+    object btnCancel: TBitBtn
       Left = 508
       Height = 36
       Top = 0
@@ -155,12 +158,11 @@ object frmCopyDlg: TfrmCopyDlg
       Align = alRight
       AutoSize = True
       BorderSpacing.InnerBorder = 2
-      Constraints.MinHeight = 34
+      Cancel = True
+      Caption = '&Cancel'
       Constraints.MinWidth = 88
-      Default = True
-      Kind = bkOK
-      ModalResult = 1
-      OnClick = btnOKClick
+      Kind = bkCancel
+      ModalResult = 2
       TabOrder = 4
     end
   end
