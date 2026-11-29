@@ -44,11 +44,5 @@ inherited frmDeleteDlg: TfrmDeleteDlg
     BorderSpacing.Top = 32
     ClientWidth = 399
     ParentColor = True
-    inherited btnCancel: TBitBtn
-      Left = 221
-    end
-    inherited btnOK: TBitBtn
-      Left = 311
-    end
   end
 end
