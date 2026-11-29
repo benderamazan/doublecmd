@@ -428,7 +428,7 @@ begin
   Constraints.MinWidth := Width;
   pnlSelector.Visible := gShowCopyTabSelectPanel;
 
-  btnOK.Caption := rsDlgOpStart;
+  btnOK.Caption := 'OK';
   if FQueueIdentifier <= FreeOperationsQueueId then FQueueIdentifier:= SingleQueueId;
   btnAddToQueue.Caption:= btnAddToQueue.Caption + ' #' + IntToStr(FQueueIdentifier);
 
