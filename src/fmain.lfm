@@ -1049,7 +1049,7 @@ object frmMain: TfrmMain
       Top = 0
       Width = 112
       Action = actMakeDir
-      Caption = 'Directory'
+      Caption = 'MkDir'
       Flat = True
       OnMouseWheelDown = btnF3MouseWheelDown
       OnMouseWheelUp = btnF3MouseWheelUp
@@ -1894,7 +1894,7 @@ object frmMain: TfrmMain
     object actRename: TAction
       Tag = 4
       Category = 'File Operations'
-      Caption = 'Move'
+      Caption = 'RenMove'
       HelpType = htKeyword
       OnExecute = actExecute
     end
