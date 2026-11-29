@@ -1894,7 +1894,7 @@ object frmMain: TfrmMain
     object actRename: TAction
       Tag = 4
       Category = 'File Operations'
-      Caption = 'RenMove'
+      Caption = 'RenMov'
       HelpType = htKeyword
       OnExecute = actExecute
     end
