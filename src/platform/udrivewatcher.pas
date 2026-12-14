@@ -52,6 +52,10 @@ type
     class procedure Finalize;
     class procedure AddObserver(Func: TDriveWatcherEventNotify);
     class procedure RemoveObserver(Func: TDriveWatcherEventNotify);
+    {$IF DEFINED(MSWINDOWS)}
+    class function GetStartupDrivesList: TDrivesList;
+    class function GetDetailedDrivesList(UpperCaseDriveLetter, ShowColonAfterDrive: Boolean): TDrivesList;
+    {$ENDIF}
     class function GetDrivesList: TDrivesList;
     class function GetUniquePaths: TStringList;
   end;
@@ -75,7 +79,7 @@ uses
    {$ENDIF}
   {$ENDIF}
   {$IFDEF MSWINDOWS}
-  uMyWindows, Windows, JwaDbt, LazUTF8, JwaWinNetWk, ShlObj, DCOSUtils, uDebug,
+  uMyWindows, Windows, JwaDbt, LazUTF8, JwaWinNetWk, ShlObj, DCOSUtils,
   uShlObjAdditional, JwaNative, uGlobs
   {$ENDIF}
   ;
@@ -652,8 +656,9 @@ begin
 end;
 {$ENDIF}
 
-class function TDriveWatcher.GetDrivesList: TDrivesList;
 {$IF DEFINED(MSWINDOWS)}
+procedure EnumerateWindowsDrives(Drives: TDrivesList;
+  UpperCaseDriveLetter, ShowColonAfterDrive, LettersOnly: Boolean);
 var
   Key: HKEY = 0;
   Drive : PDrive;
@@ -662,6 +667,7 @@ var
   DriveNum: Integer;
   DrivePath: String;
   WinDriveType: UINT;
+  VolumeReady: Boolean;
   nFile: TNetResourceW;
   OptionalColon: String;
   DriveLetter: AnsiChar;
@@ -674,23 +680,22 @@ var
   hEnum: THandle = INVALID_HANDLE_VALUE;
   NetworkPath: array[0..MAX_PATH] of WideChar;
 begin
-  if gUpperCaseDriveLetter then
+  if UpperCaseDriveLetter then
     DriveLetterOffset := Ord('A')
   else begin
     DriveLetterOffset := Ord('a');
   end;
-  if gShowColonAfterDrive then
+  if ShowColonAfterDrive then
     OptionalColon := ':'
   else begin
     OptionalColon := EmptyStr;
   end;
-  Result := TDrivesList.Create;
-  { fill list }
   DriveBits := GetLogicalDrives;
   for DriveNum := 0 to 25 do
   begin
     if ((DriveBits shr DriveNum) and $1) = 0 then
     begin
+      if LettersOnly then Continue;
       // Try to find in mapped network drives
       DriveLetter := AnsiChar(DriveNum + DriveLetterOffset);
       RegDrivePath := 'Network' + PathDelim + WideChar(DriveLetter);
@@ -700,7 +705,7 @@ begin
         if RegQueryValueExW(Key, 'RemotePath', nil, nil, @NetworkPath, @NetworkPathSize) = ERROR_SUCCESS then
         begin
           New(Drive);
-          Result.Add(Drive);
+          Drives.Add(Drive);
           ZeroMemory(Drive, SizeOf(TDrive));
           with Drive^ do
           begin
@@ -718,10 +723,16 @@ begin
 
     DriveLetter := AnsiChar(DriveNum + DriveLetterOffset);
     DrivePath := DriveLetter + ':\';
-    WinDriveType := GetDriveType(PChar(DrivePath));
-    if WinDriveType = DRIVE_NO_ROOT_DIR then Continue;
+    // The initial toolbar needs only the letter and the display name.
+    // Even GetDriveType can involve a slow device or network redirector.
+    if LettersOnly then
+      WinDriveType := DRIVE_UNKNOWN
+    else begin
+      WinDriveType := GetDriveType(PChar(DrivePath));
+      if WinDriveType = DRIVE_NO_ROOT_DIR then Continue;
+    end;
     New(Drive);
-    Result.Add(Drive);
+    Drives.Add(Drive);
     ZeroMemory(Drive, SizeOf(TDrive));
     with Drive^ do
     begin
@@ -744,7 +755,6 @@ begin
               DriveType := dtFloppy
             else begin
               DriveType := dtFlash;
-              IsMounted := mbDriveReady(DrivePath);
             end;
             IsMediaEjectable := True;
             IsMediaRemovable := True;
@@ -765,15 +775,15 @@ begin
           DriveType := dtUnknown;
       end;
 
-      if IsMediaAvailable then
+      if (not LettersOnly) and IsMediaAvailable then
       begin
         case DriveType of
           dtFloppy: ; // Don't retrieve, it's slow.
           dtFlash,
           dtHardDisk:
             begin
-              DriveLabel := mbGetVolumeLabel(Path, True);
-              FileSystem := mbGetFileSystem(DrivePath);
+              VolumeReady := mbGetVolumeInfo(DrivePath, DriveLabel, FileSystem);
+              if DriveType = dtFlash then IsMounted := VolumeReady;
             end;
           dtNetwork:
             DriveLabel := mbGetRemoteFileName(Path);
@@ -790,6 +800,7 @@ begin
       end;
     end;
   end;
+  if LettersOnly then Exit;
   // Enumerate Terminal Services Disks
   if RemoteSession then
   try
@@ -814,7 +825,7 @@ begin
     for DriveNum := 0 to Int64(dwCount) - 1 do
     begin
       New(Drive);
-      Result.Add(Drive);
+      Drives.Add(Drive);
       ZeroMemory(Drive,  SizeOf(TDrive));
       with Drive^ do
       begin
@@ -829,11 +840,39 @@ begin
       Inc(nFileList);
     end;
   finally
-    if (hEnum <> INVALID_HANDLE_VALUE) then dwResult := WNetCloseEnum(hEnum);
-    if (dwResult <> NO_ERROR) and (dwResult <> ERROR_NO_MORE_ITEMS) then
-      DCDebug(mbSysErrorMessage(dwResult));
+    if (hEnum <> INVALID_HANDLE_VALUE) then WNetCloseEnum(hEnum);
     if Assigned(lpBuffer) then FreeMem(lpBuffer);
   end;
+end;
+
+function WindowsDrivesList(UpperCaseDriveLetter, ShowColonAfterDrive, LettersOnly: Boolean): TDrivesList;
+begin
+  Result := TDrivesList.Create;
+  try
+    EnumerateWindowsDrives(Result, UpperCaseDriveLetter, ShowColonAfterDrive, LettersOnly);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+class function TDriveWatcher.GetStartupDrivesList: TDrivesList;
+begin
+  Result := WindowsDrivesList(gUpperCaseDriveLetter, gShowColonAfterDrive, True);
+end;
+
+class function TDriveWatcher.GetDetailedDrivesList(UpperCaseDriveLetter, ShowColonAfterDrive: Boolean): TDrivesList;
+begin
+  // A worker owns this list until publication and uses a snapshot of settings.
+  // uSystem.Initialize already sets SEM_FAILCRITICALERRORS for the process.
+  Result := WindowsDrivesList(UpperCaseDriveLetter, ShowColonAfterDrive, False);
+end;
+{$ENDIF}
+
+class function TDriveWatcher.GetDrivesList: TDrivesList;
+{$IF DEFINED(MSWINDOWS)}
+begin
+  Result := GetDetailedDrivesList(gUpperCaseDriveLetter, gShowColonAfterDrive);
 end;
 {$ELSEIF DEFINED(LINUX)}
   function CheckMountEntry(MountEntry: PMountEntry): Boolean;

@@ -1,0 +1,104 @@
+name: Windows FastStart
+on:
+  push:
+    branches: [codex/windows-faststart]
+    paths: ['src/**', '.github/scripts/test_faststart.ps1', '.github/workflows/windows-faststart.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows x64 (${{ matrix.flavor }})
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [baseline, faststart]
+    env:
+      CPU_TARGET: x86_64
+      OS_TARGET: win64
+    steps:
+      - uses: doublecmd/lazarus-install@win
+        with:
+          lazarus-version: stable
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restore the unmodified r13758 sources for comparison
+        if: matrix.flavor == 'baseline'
+        run: git switch --detach ba45ec903b48a803671b38d419158b51e68fb865
+      - name: Build and package the DarkWin executable and plugins
+        shell: cmd
+        run: |
+          curl.exe -fL --retry 3 -o "%RUNNER_TEMP%\windows.7z" https://github.com/doublecmd/external/raw/main/windows.7z || exit /b 1
+          7z x -oinstall "%RUNNER_TEMP%\windows.7z" || exit /b 1
+          call build.bat darkwin
+          if not exist doublecmd.exe exit /b 1
+          if not exist doublecmd.zdli exit /b 1
+          copy install\windows\lib\x86_64\*.dll .
+          copy install\windows\lib\x86_64\winpty-agent.exe .
+          set BUILD_PACK_DIR=%RUNNER_TEMP%\dist
+          mkdir "%BUILD_PACK_DIR%"
+          call install\windows\install.bat
+          if not exist "%DC_INSTALL_DIR%\doublecmd.exe" exit /b 1
+          if not exist "%DC_INSTALL_DIR%\winpty-agent.exe" exit /b 1
+          mkdir output
+          7z a -tzip -mx=7 "output\DoubleCommander-1.3.0-Windows-x64-${{ matrix.flavor }}.zip" "%DC_INSTALL_DIR%" || exit /b 1
+          7z t output\*.zip || exit /b 1
+      - name: Verify packaged add-ons
+        run: |
+          $plugins = Get-ChildItem "$env:RUNNER_TEMP/dist/doublecmd/plugins" -Recurse -File -Include *.wcx,*.wdx,*.wfx,*.wlx
+          $plugins | Select-Object Name, Length
+          if ($plugins.Count -ne 12) { throw 'Missing plugins' }
+          Get-FileHash output/*.zip | Format-List
+      - uses: actions/upload-artifact@v7
+        with:
+          name: win64-${{ matrix.flavor }}
+          path: output/*.zip
+          retention-days: ${{ matrix.flavor == 'baseline' && 2 || 30 }}
+          if-no-files-found: error
+          compression-level: 0
+      - name: Compile a separate executable for the simulated slow disk
+        if: matrix.flavor == 'faststart'
+        run: |
+          $project = (Resolve-Path src/doublecmd.lpi).Path
+          $opts = [IO.File]::ReadAllText($project).Replace('-dNIGHTLY_BUILD -dDARKWIN', '-dNIGHTLY_BUILD -dDARKWIN -dDC_STARTUP_TEST')
+          [IO.File]::WriteAllText($project, $opts)
+          Remove-Item doublecmd.exe
+          lazbuild src/doublecmd.lpi --bm=darkwin --os=win64 --cpu=x86_64
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path doublecmd.exe)) { throw 'Test build failed' }
+      - uses: actions/upload-artifact@v7
+        if: matrix.flavor == 'faststart'
+        with:
+          name: simulation-only
+          path: doublecmd.exe
+          retention-days: 1
+          if-no-files-found: error
+
+  startup:
+    name: Launch packaged builds and test a five-second drive delay
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: bundles
+      - name: Test startup, shutdown, drive refresh and saved tabs
+        run: |
+          foreach ($name in 'baseline','faststart') {
+            $archive = (Get-Item "bundles/win64-$name/*.zip").FullName
+            7z x "-o$env:RUNNER_TEMP/$name" $archive
+            if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
+          }
+          Copy-Item "$env:RUNNER_TEMP/faststart" "$env:RUNNER_TEMP/simulation" -Recurse
+          Copy-Item bundles/simulation-only/doublecmd.exe "$env:RUNNER_TEMP/simulation/doublecmd/doublecmd.exe" -Force
+          ./.github/scripts/test_faststart.ps1 -Baseline "$env:RUNNER_TEMP/baseline/doublecmd/doublecmd.exe" `
+            -Candidate "$env:RUNNER_TEMP/faststart/doublecmd/doublecmd.exe" -Simulated "$env:RUNNER_TEMP/simulation/doublecmd/doublecmd.exe"

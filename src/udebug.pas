@@ -33,6 +33,7 @@ uses
 // itself is designed for single-thread then DebugLnEnter, DebugLnExit cannot
 // be used from multiple threads.
 
+procedure LogStartup(const Stage: String);
 procedure DCDebug(Args: array of const);
 procedure DCDebug(const S: String; Args: array of const);// similar to Format(s,Args)
 procedure DCDebug(const s: String);
@@ -60,6 +61,14 @@ type
     constructor Create;
     destructor Destroy; override;
   end;
+
+var
+  StartupTick: QWord;
+
+procedure LogStartup(const Stage: String);
+begin
+  DCDebug('FastStart: ' + Stage + ' +' + IntToStr(GetTickCount64 - StartupTick) + ' ms');
+end;
 
 function CreateDCLogger: TRefCountedObject;
 begin
@@ -145,6 +154,7 @@ begin
 end;
 
 initialization
+  StartupTick := GetTickCount64;
   LazDebugLoggerCreator := @CreateDCLogger;
   RecreateDebugLogger;
 

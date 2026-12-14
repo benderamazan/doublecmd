@@ -46,6 +46,7 @@ uses
   uFileView, uFileSource, uFileSourceManager, uFileViewNotebook, uFile, LCLVersion, KASToolPanel,
   uOperationsManager, uFileSourceOperation, uDrivesList, DCClassesUtf8, uDragDropEx,
   DCXmlConfig, uDrive, uDriveWatcher, uDCVersion, uMainCommands, uFormCommands,
+  {$IFDEF MSWINDOWS}uStartupDrives,{$ENDIF}
   uOperationsPanel, KASToolItems, uKASToolItemsExtended, uCmdLineParams, uOSForms
   {$IF DEFINED(LCLQT)}
   , Qt4, QtWidgets
@@ -767,6 +768,11 @@ type
     NumberOfMoveButton, NumberOfNewMoveButton: integer;
     Draging : boolean;
     FUpdateDiskCount: Boolean;
+    {$IFDEF MSWINDOWS}
+    FStartupScan: IStartupDriveScan;
+    FStartupTimer: TTimer;
+    FScanInvalidated: Boolean;
+    {$ENDIF}
     FModalOperationResult: Boolean;
 
     FRestoredLeft: Integer;
@@ -905,6 +911,11 @@ type
     procedure UpdateTreeViewPath;
     procedure UpdateTreeView;
     procedure UpdateDiskCount;
+    procedure ApplyDriveList(AList: TDrivesList; AddShellDevices: Boolean);
+    {$IFDEF MSWINDOWS}
+    procedure PollStartupDrives(Sender: TObject);
+    procedure StopStartupScan;
+    {$ENDIF}
     procedure UpdateSelectedDrives;
     procedure UpdateGUIFunctionKeys;
     procedure UpdateMainTitleBar;
@@ -1225,6 +1236,8 @@ begin
   nbLeft := CreateNotebook(pnlLeft, fpLeft);
   nbRight := CreateNotebook(pnlRight, fpRight);
 
+  dskLeft.AddToolItemExecutor(TKASDriveItem, @LeftDriveBarExecuteDrive);
+  dskRight.AddToolItemExecutor(TKASDriveItem, @RightDriveBarExecuteDrive);
   FDrivesListPopup := TDrivesListPopup.Create(Self, Self);
   FDrivesListPopup.OnDriveSelected := @DriveListDriveSelected;
   FDrivesListPopup.OnClose := @DriveListClose;
@@ -1274,7 +1287,9 @@ begin
   nbRight.Width:= 2048;
   {$ENDIF}
 
+  {$IFDEF MSWINDOWS}LogStartup('before saved tabs');{$ENDIF}
   LoadTabs;
+  {$IFDEF MSWINDOWS}LogStartup('saved tabs restored');{$ENDIF}
 
   // Must be after LoadTabs
   TDriveWatcher.Initialize(GetWindowHandle(Application.MainForm));
@@ -1858,6 +1873,7 @@ end;
 
 procedure TfrmMain.FormDestroy(Sender: TObject);
 begin
+  {$IFDEF MSWINDOWS}StopStartupScan;{$ENDIF}
   DCDebug('Destroying main form');
 
   if Assigned(HotMan) then
@@ -2525,6 +2541,7 @@ end;
 
 procedure TfrmMain.frmMainClose(Sender: TObject; var CloseAction: TCloseAction);
 begin
+  {$IFDEF MSWINDOWS}StopStartupScan;{$ENDIF}
   // Process all queued asynchronous events before closing
   // (frmMainAfterShow, nbPageAfterMouseDown, etc.).
   Application.ProcessMessages;
@@ -2605,6 +2622,13 @@ end;
 procedure TfrmMain.frmMainShow(Sender: TObject);
 begin
   DCDebug('frmMain.frmMainShow');
+  {$IFDEF MSWINDOWS}
+  if Assigned(FStartupScan) then
+  begin
+    LogStartup('main window shown');
+    FStartupTimer.Enabled := True;
+  end;
+  {$ENDIF}
 {$IF NOT (DEFINED(LCLWIN32) or DEFINED(LCLGTK2) or DEFINED(LCLCOCOA) OR (DEFINED(DARWIN) and DEFINED(LCLQT)))}
   OnPaint := @frmMainAfterShow;
 {$ELSE}
@@ -5240,19 +5264,95 @@ begin
   Result := CompareText(drive1^.DisplayName, drive2^.DisplayName);
 end;
 
+{$IFDEF MSWINDOWS}
+procedure TfrmMain.StopStartupScan;
+begin
+  if Assigned(FStartupTimer) then FStartupTimer.Enabled := False;
+  if Assigned(FStartupScan) then FStartupScan.Cancel;
+  FStartupScan := nil;
+end;
+
+procedure TfrmMain.PollStartupDrives(Sender: TObject);
+var
+  Details: TDrivesList;
+  Elapsed: QWord;
+begin
+  // Avoid replacing buttons and their drive pointers inside a popup,
+  // mouse capture, modal dialog or a nested close event.
+  if not Assigned(FStartupScan) or Application.Terminated or
+     (WindowState = wsMinimized) or FDrivesListPopup.Visible or
+     (GetCapture <> 0) or (Screen.ActiveCustomForm <> Self) then Exit;
+  if not FStartupScan.TakeResult(Details, Elapsed) then Exit;
+  FStartupTimer.Enabled := False;
+  FStartupScan := nil;
+  if FScanInvalidated then
+  begin
+    // Coalesce device notifications or preference changes during discovery.
+    Details.Free;
+    FScanInvalidated := False;
+    FStartupScan := StartDriveScan(gUpperCaseDriveLetter, gShowColonAfterDrive, @CompareDrives);
+    FStartupTimer.Enabled := True;
+    Exit;
+  end;
+
+  if not Assigned(Details) then
+  begin
+    LogStartup('drive lookup failed, keeping drive letters');
+    Exit;
+  end;
+  ApplyDriveList(Details, False);
+  UpdateSelectedDrives;
+  // The fast list had no labels. Refresh the two headers with the real ones.
+  UpdateFreeSpace(fpLeft, False);
+  UpdateFreeSpace(fpRight, False);
+  LogStartup('drive details applied (worker ' + IntToStr(Elapsed) + ' ms)');
+end;
+{$ENDIF}
+
 procedure TfrmMain.UpdateDiskCount;
+var
+  NewList: TDrivesList;
+begin
+  {$IFDEF MSWINDOWS}
+  if not Assigned(DrivesList) then
+  begin
+    FStartupTimer := TTimer.Create(Self);
+    FStartupTimer.Enabled := False;
+    FStartupTimer.Interval := 60;
+    FStartupTimer.OnTimer := @PollStartupDrives;
+    NewList := TDriveWatcher.GetStartupDrivesList;
+    NewList.Sort(@CompareDrives);
+    ApplyDriveList(NewList, False);
+    FStartupScan := StartDriveScan(gUpperCaseDriveLetter, gShowColonAfterDrive, @CompareDrives);
+    LogStartup('drive letters ready');
+    Exit;
+  end;
+  if Assigned(FStartupScan) then
+  begin
+    FScanInvalidated := True;
+    Exit;
+  end;
+  {$ENDIF}
+  NewList := TDriveWatcher.GetDrivesList;
+  NewList.Sort(@CompareDrives);
+  ApplyDriveList(NewList, True);
+end;
+
+procedure TfrmMain.ApplyDriveList(AList: TDrivesList; AddShellDevices: Boolean);
 var
   I: Integer;
   Drive: PDrive;
+  OldList: TDrivesList;
 begin
-  DrivesList.Free;
-  DrivesList := TDriveWatcher.GetDrivesList;
-  DrivesList.Sort(@CompareDrives);
+  OldList := DrivesList;
+  DrivesList := AList;
+  try
 
   { Delete drives that in drives black list }
   for I:= DrivesList.Count - 1 downto 0 do
   begin
     Drive := DrivesList[I];
+    if Drive^.DriveType = dtSpecial then Continue;
     if (gDriveBlackListUnmounted and not Drive^.IsMounted) or
        MatchesMaskList(Drive^.Path, gDriveBlackList) or
        MatchesMaskList(Drive^.DeviceId, gDriveBlackList) then
@@ -5272,7 +5372,7 @@ begin
       end;
     end;
   end;
-  if (Win32MajorVersion > 5) then
+  if AddShellDevices and (Win32MajorVersion > 5) then
   begin
     TShellFileSource.ListDrives(DrivesList, gUpperCaseDriveLetter);
   end;
@@ -5299,10 +5399,17 @@ begin
   begin
     CreateDiskPanel(dskRight);
     if gDriveBar2 then
-      CreateDiskPanel(dskLeft);
+      CreateDiskPanel(dskLeft)
+    else
+      dskLeft.Clear;
+  end
+  else begin
+    dskLeft.Clear;
+    dskRight.Clear;
   end;
-  dskLeft.AddToolItemExecutor(TKASDriveItem, @LeftDriveBarExecuteDrive);
-  dskRight.AddToolItemExecutor(TKASDriveItem, @RightDriveBarExecuteDrive);
+  finally
+    OldList.Free;
+  end;
 
   if gSeparateTree and Assigned(ShellTreeView) then
   begin
@@ -8036,7 +8143,7 @@ begin
       else begin
         lblDriveInfo.Caption := lblDriveInfo.Hint;
       end;
-              I := FindMatchingDrive(aFileView.CurrentAddress, AData.Path);
+      I := FindMatchingDrive(aFileView.CurrentAddress, AData.Path);
       if (I >= 0) and (DrivesList.Items[I]^.DriveLabel <> '') then
         lblDriveInfo.Caption := '[' + DrivesList.Items[I]^.DriveLabel + ']  ' + lblDriveInfo.Caption;
       sboxDrive.Hint := lblDriveInfo.Hint;

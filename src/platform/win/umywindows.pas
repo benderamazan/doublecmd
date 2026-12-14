@@ -61,6 +61,10 @@ function GetMountPointVolumeName(const Path: UnicodeString): UnicodeString;
 }
 function mbDriveReady(const sDrv: String): Boolean;
 {en
+   Read the volume label, file system and media readiness in one request.
+}
+function mbGetVolumeInfo(const sDrv: String; out ALabel, AFileSystem: String): Boolean;
+{en
    Get the label of a file system volume
    @param(sDrv  String specifying the root directory of a file system volume)
    @param(bVolReal @true if it a real file system volume)
@@ -386,6 +390,26 @@ var
 begin
   wsDrv:= CeUtf8ToUtf16(sDrv);
   Result:= GetVolumeInformationW(PWideChar(wsDrv), nil, 0, nil, NotUsed, NotUsed, nil, 0);
+end;
+
+function mbGetVolumeInfo(const sDrv: String; out ALabel, AFileSystem: String): Boolean;
+var
+  MaxComponentLength, FileSystemFlags: DWORD;
+  VolumeName, FileSystemName: array[0..MAX_PATH] of WideChar;
+begin
+  Result:= GetVolumeInformationW(PWideChar(CeUtf8ToUtf16(sDrv)),
+                   VolumeName, Length(VolumeName), nil,
+                   MaxComponentLength, FileSystemFlags,
+                   FileSystemName, Length(FileSystemName));
+  if Result then
+  begin
+    ALabel:= UTF16ToUTF8(UnicodeString(VolumeName));
+    AFileSystem:= UTF16ToUTF8(UnicodeString(FileSystemName));
+  end
+  else begin
+    ALabel:= EmptyStr;
+    AFileSystem:= EmptyStr;
+  end;
 end;
 
 function mbGetVolumeLabel(const sDrv: String; const bVolReal: Boolean): String;
@@ -953,7 +977,7 @@ begin
   // Available since Windows XP.
   if ((Win32MajorVersion > 5) or ((Win32MajorVersion = 5) and (Win32MinorVersion >= 1))) and
      GetVolumeInformationW(PWideChar(CeUtf8ToUtf16(sRootPath)), nil, 0, nil,
-                           NotUsed, NotUsed, Buf, SizeOf(Buf)) then
+                           NotUsed, NotUsed, Buf, Length(Buf)) then
   begin
     Result:= UTF16ToUTF8(UnicodeString(Buf));
   end

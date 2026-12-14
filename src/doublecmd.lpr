@@ -127,6 +127,7 @@ begin
   uSystem.Initialize;
 
   DCDebug('Starting Double Commander');
+  {$IFDEF MSWINDOWS}LogStartup('program entry');{$ENDIF}
 
   // Initialize random number generator
   Randomize;
@@ -154,6 +155,7 @@ begin
 
   Application.Title:='Double Commander';
   Application.Initialize;
+  {$IFDEF MSWINDOWS}LogStartup('LCL initialized');{$ENDIF}
 
 {$IF DEFINED(DARWIN)}
   GetMacFormatSettings(DefaultFormatSettings);
@@ -209,7 +211,9 @@ begin
 
   LoadInMemoryOurAccentLookupTableList; // Used for conversion of string to remove accents.
   LoadPaths; // before loading config
+  {$IFDEF MSWINDOWS}LogStartup('paths loaded');{$ENDIF}
   LoadWindowsSpecialDir; // Load the list with special path. *Must* be located AFTER "LoadPaths" and BEFORE "InitGlobs"
+  {$IFDEF MSWINDOWS}LogStartup('special folders loaded');{$ENDIF}
 
   if InitGlobs then
   begin
@@ -219,12 +223,14 @@ begin
     //         Functions with side effects are generally bad, so,
     //         new function was added to explicitly initialize instance.
     InitInstance;
+    {$IFDEF MSWINDOWS}LogStartup('configuration and instance ready');{$ENDIF}
     if IsInstanceAllowed then
     begin
       if (log_start_shutdown in gLogOptions) then logWrite(rsMsgLogProgramStart + ' (' + GetCurrentUserName + '/' + GetComputerNetName + ')');
 
       InitPasswordStore;
       LoadPixMapManager;
+      {$IFDEF MSWINDOWS}LogStartup('icons ready');{$ENDIF}
 {$IF DEFINED(DARWIN)}
       TDCCocoaModernFormUtils.initConfig;
       iCloudDriveConfigUtil.load;
@@ -247,6 +253,7 @@ begin
 
       frmMain.Show;
       Application.ProcessMessages;
+      {$IFDEF MSWINDOWS}LogStartup('first messages processed');{$ENDIF}
       Application.Run;
 
       if not UniqueInstance.isAnotherDCRunningWhileIamTerminating then

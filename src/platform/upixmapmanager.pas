@@ -2616,7 +2616,9 @@ var
   psii: TSHStockIconInfo;
 {$ENDIF}
 begin
-  if Drive^.DriveType = dtVirtual then
+  // A startup placeholder must not call SHGetFileInfoW for its path.
+  if (Drive^.DriveType = dtVirtual)
+     {$IFDEF MSWINDOWS}or (Drive^.DriveType = dtUnknown){$ENDIF} then
   begin
     Result := GetBuiltInDriveIcon(Drive, IconSize, clBackColor);
     Exit;

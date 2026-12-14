@@ -2776,12 +2776,15 @@ begin
     begin
       if (fvfDelayLoadingFiles in Flags) then
       begin
-        // The tab is not being loaded yet (e.g. inactive tab at startup).
-        // Keep the saved path even if the target is temporarily unavailable
-        // (removable media, network share): correcting it here would make the
-        // corrected path the saved one. Only cache the path availability for
-        // the tab marker ('?' on the tab title).
+        // Keep a deferred tab's saved path even if its drive is offline.
+{$IF DEFINED(MSWINDOWS)}
+        // GetFileAttributesW can wait for a disconnected share or spin up an
+        // idle disk. Leave the '?' marker unset until activation, list
+        // completion or a drive-arrival notification refreshes it.
+        FPathAvailable := True;
+{$ELSE}
         FPathAvailable := mbFileSystemEntryExists(FHistory.CurrentPath);
+{$ENDIF}
       end
       else
       begin
@@ -3489,6 +3492,11 @@ procedure TFileView.ActivateEvent(Sender: TObject);
 begin
   SetFlags(Flags - [fvfDelayLoadingFiles]);
   ReloadIfNeeded;
+{$IF DEFINED(MSWINDOWS)}
+  // FileSourceFileListLoaded refreshes the marker. A simultaneous path
+  // probe here would block the UI while the worker opens the same folder.
+  if GetCurrentWorkType = fvwtCreate then Exit;
+{$ENDIF}
   UpdatePathAvailability;
 end;
 
