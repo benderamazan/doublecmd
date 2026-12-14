@@ -106,7 +106,7 @@ type
     function SetNameOf(hwndOwner: HWND; pidl: PItemIDList; lpszName: POLEStr; uFlags: DWORD; var ppidlOut: PItemIDList): HRESULT; stdcall;
   end;
 
-function GetKnownFolderPath(const rfid: TGUID; out APath: String): Boolean;
+function GetKnownFolderPath(const rfid: TGUID; out APath: String; Verify: Boolean = True): Boolean;
 
 function MultiFileProperties(pdtobj: IDataObject; dwFlags: DWORD): HRESULT;
 
@@ -125,6 +125,7 @@ uses
 
 const
   KF_FLAG_DEFAULT = $00000000;
+  KF_FLAG_DONT_VERIFY = $00004000;
 
 var
   SHMultiFileProperties: function(pdtobj: IDataObject; dwFlags: DWORD): HRESULT; stdcall;
@@ -300,13 +301,19 @@ begin
   Result:= SHCreateDefaultContextMenu(pdcm, riid, ppv);
 end;
 
-function GetKnownFolderPath(const rfid: TGUID; out APath: String): Boolean;
+function GetKnownFolderPath(const rfid: TGUID; out APath: String; Verify: Boolean): Boolean;
 var
-  ppszPath: LPCWSTR;
+  ppszPath: LPCWSTR = nil;
+  Flags: DWORD;
 begin
-  Result:= Succeeded(SHGetKnownFolderPath(rfid, KF_FLAG_DEFAULT, 0, ppszPath));
-  if Result then APath:= UTF16ToUTF8(ppszPath);
-  CoTaskMemFree(ppszPath);
+  if not Assigned(SHGetKnownFolderPath) then Exit(False);
+  if Verify then Flags := KF_FLAG_DEFAULT else Flags := KF_FLAG_DONT_VERIFY;
+  Result:= Succeeded(SHGetKnownFolderPath(rfid, Flags, 0, ppszPath));
+  try
+    if Result then APath:= UTF16ToUTF8(ppszPath);
+  finally
+    CoTaskMemFree(ppszPath);
+  end;
 end;
 
 { TShellFolder }

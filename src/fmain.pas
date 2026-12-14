@@ -5281,7 +5281,8 @@ begin
   // mouse capture, modal dialog or a nested close event.
   if not Assigned(FStartupScan) or Application.Terminated or
      (WindowState = wsMinimized) or FDrivesListPopup.Visible or
-     (GetCapture <> 0) or (Screen.ActiveCustomForm <> Self) then Exit;
+     (GetCapture <> 0) or
+     (Assigned(Screen.ActiveCustomForm) and (Screen.ActiveCustomForm <> Self)) then Exit;
   if not FStartupScan.TakeResult(Details, Elapsed) then Exit;
   FStartupTimer.Enabled := False;
   FStartupScan := nil;
@@ -5314,22 +5315,23 @@ var
   NewList: TDrivesList;
 begin
   {$IFDEF MSWINDOWS}
-  if not Assigned(DrivesList) then
+  if not Assigned(DrivesList) or Assigned(FStartupScan) then
   begin
-    FStartupTimer := TTimer.Create(Self);
-    FStartupTimer.Enabled := False;
-    FStartupTimer.Interval := 60;
-    FStartupTimer.OnTimer := @PollStartupDrives;
+    // A new device or layout change must update the buttons immediately,
+    // even while a previous enumeration is waiting on another volume.
     NewList := TDriveWatcher.GetStartupDrivesList;
     NewList.Sort(@CompareDrives);
     ApplyDriveList(NewList, False);
-    FStartupScan := StartDriveScan(gUpperCaseDriveLetter, gShowColonAfterDrive, @CompareDrives);
-    LogStartup('drive letters ready');
-    Exit;
-  end;
-  if Assigned(FStartupScan) then
-  begin
-    FScanInvalidated := True;
+    if Assigned(FStartupScan) then
+      FScanInvalidated := True
+    else begin
+      FStartupTimer := TTimer.Create(Self);
+      FStartupTimer.Enabled := False;
+      FStartupTimer.Interval := 60;
+      FStartupTimer.OnTimer := @PollStartupDrives;
+      FStartupScan := StartDriveScan(gUpperCaseDriveLetter, gShowColonAfterDrive, @CompareDrives);
+      LogStartup('drive letters ready');
+    end;
     Exit;
   end;
   {$ENDIF}
@@ -5347,66 +5349,67 @@ begin
   OldList := DrivesList;
   DrivesList := AList;
   try
-
-  { Delete drives that in drives black list }
-  for I:= DrivesList.Count - 1 downto 0 do
-  begin
-    Drive := DrivesList[I];
-    if Drive^.DriveType = dtSpecial then Continue;
-    if (gDriveBlackListUnmounted and not Drive^.IsMounted) or
-       MatchesMaskList(Drive^.Path, gDriveBlackList) or
-       MatchesMaskList(Drive^.DeviceId, gDriveBlackList) then
-      DrivesList.Remove(I);
-  end;
-
-{$IF DEFINED(MSWINDOWS)}
-  if (not (cimDrive in gCustomIcons)) then
-  begin
+    { Delete drives that in drives black list }
     for I:= DrivesList.Count - 1 downto 0 do
     begin
       Drive := DrivesList[I];
-      if Drive^.DriveType = dtNetwork then
+{$IFDEF MSWINDOWS}
+      if Drive^.DriveType = dtSpecial then Continue;
+{$ENDIF}
+      if (gDriveBlackListUnmounted and not Drive^.IsMounted) or
+         MatchesMaskList(Drive^.Path, gDriveBlackList) or
+         MatchesMaskList(Drive^.DeviceId, gDriveBlackList) then
+        DrivesList.Remove(I);
+    end;
+
+{$IF DEFINED(MSWINDOWS)}
+    if (not (cimDrive in gCustomIcons)) then
+    begin
+      for I:= DrivesList.Count - 1 downto 0 do
       begin
-        with TNetworkDriveLoader.Create(Drive, dskRight.GlyphSize, clBtnFace, @OnDriveIconLoaded) do
-          Start;
+        Drive := DrivesList[I];
+        if Drive^.DriveType = dtNetwork then
+        begin
+          with TNetworkDriveLoader.Create(Drive, dskRight.GlyphSize, clBtnFace, @OnDriveIconLoaded) do
+            Start;
+        end;
       end;
     end;
-  end;
-  if AddShellDevices and (Win32MajorVersion > 5) then
-  begin
-    TShellFileSource.ListDrives(DrivesList, gUpperCaseDriveLetter);
-  end;
+    if AddShellDevices and (Win32MajorVersion > 5) then
+    begin
+      TShellFileSource.ListDrives(DrivesList, gUpperCaseDriveLetter);
+    end;
 {$ENDIF}
 
-  UpdateDriveList(DrivesList);
+    UpdateDriveList(DrivesList);
 
-  // Add virtual drive
-  New(Drive);
-  FillChar(Drive^, SizeOf(TDrive), 0);
-  Drive^.IsMounted:= True;
-  Drive^.DriveType:= dtVirtual;
-  Drive^.Path:= 'vfs:' + PathDelim;
-  Drive^.DisplayName:= PathDelim + PathDelim;
-  Drive^.DriveLabel:= StripHotkey(actOpenVirtualFileSystemList.Caption);
-  Drive^.FileSystem:= 'VFS';
-  DrivesList.Add(Drive);
+    // Add virtual drive
+    New(Drive);
+    FillChar(Drive^, SizeOf(TDrive), 0);
+    Drive^.IsMounted:= True;
+    Drive^.DriveType:= dtVirtual;
+    Drive^.Path:= 'vfs:' + PathDelim;
+    Drive^.DisplayName:= PathDelim + PathDelim;
+    Drive^.DriveLabel:= StripHotkey(actOpenVirtualFileSystemList.Caption);
+    Drive^.FileSystem:= 'VFS';
+    DrivesList.Add(Drive);
 
-  // create drives drop down menu
-  FDrivesListPopup.UpdateDrivesList(DrivesList);
+    // create drives drop down menu
+    FDrivesListPopup.UpdateDrivesList(DrivesList);
 
-  // create drives left/right panels
-  if gDriveBar1 then
-  begin
-    CreateDiskPanel(dskRight);
-    if gDriveBar2 then
-      CreateDiskPanel(dskLeft)
-    else
+    // create drives left/right panels
+    if gDriveBar1 then
+    begin
+      CreateDiskPanel(dskRight);
+      if gDriveBar2 then
+        CreateDiskPanel(dskLeft)
+      else
+        dskLeft.Clear;
+    end
+    else begin
       dskLeft.Clear;
-  end
-  else begin
-    dskLeft.Clear;
-    dskRight.Clear;
-  end;
+      dskRight.Clear;
+    end;
   finally
     OldList.Free;
   end;
@@ -7754,7 +7757,7 @@ begin
   begin
     Drive := DrivesList[DriveButton.Tag];
     DriveButton.Caption := Drive^.DisplayName;
-    BitmapTmp := PixMapManager.GetDriveIcon(Drive, gDiskIconsSize, DriveButton.Color);
+    BitmapTmp := PixMapManager.GetDriveIcon(Drive, gDiskIconsSize, DriveButton.Color, False);
   end
   else
   begin
@@ -8283,12 +8286,17 @@ end;
 
 procedure TfrmMain.SetPanelDrive(aPanel: TFilePanelSelect; Drive: PDrive; ActivateIfNeeded: Boolean);
 var
+  SelectedDrive: TDrive;
   Index: Integer;
   DrivePath: String;
   DriveIndex: Integer;
   FoundPath: Boolean = False;
   aFileView, OtherFileView: TFileView;
 begin
+  // A reconnect prompt may pump messages and replace the toolbar.
+  // Keep the selected drive alive independently of the list.
+  SelectedDrive := Drive^;
+  Drive := @SelectedDrive;
   if (Drive^.DriveType in [dtSpecial, dtVirtual]) or IsAvailable(Drive, True) then
   begin
     case aPanel of

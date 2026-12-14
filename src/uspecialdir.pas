@@ -396,8 +396,11 @@ var
   var
     FilePath: array [0..Pred(MAX_PATH)] of WideChar;
   begin
-    FillChar(FilePath, MAX_PATH, 0);
-    SHGetSpecialFolderPathW(0, @FilePath[0], SpecialConstant, FALSE);
+    // These entries are path aliases, not requests to open their targets.
+    // Checking a redirected Desktop or Documents folder can block on a share.
+    FillChar(FilePath, SizeOf(FilePath), 0);
+    if not SHGetSpecialFolderPathW(0, @FilePath[0],
+      SpecialConstant or $4000 { CSIDL_FLAG_DONT_VERIFY }, FALSE) then Exit;
     if FilePath<>'' then
     begin
       LocalSpecialDir:=TSpecialDir.Create;
@@ -412,7 +415,7 @@ var
   var
     FilePath: String;
   begin
-    if GetKnownFolderPath(rfid, FilePath) then
+    if GetKnownFolderPath(rfid, FilePath, False) then
     begin
       LocalSpecialDir:= TSpecialDir.Create;
       LocalSpecialDir.fDispatcher:= ParamKindOfSpecialDir;

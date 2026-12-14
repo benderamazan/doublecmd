@@ -762,6 +762,18 @@ var
 begin
   Drv:= ExtractFileDrive(Drive^.Path) + PathDelim;
 
+  // The user can select a drive before the startup worker has identified
+  // its type. Resolve only that letter to preserve reconnect and eject logic.
+  if TryMount and (Drive^.DriveType = dtUnknown) then
+    case GetDriveType(PChar(Drv)) of
+      DRIVE_CDROM: Drive^.DriveType := dtOptical;
+      DRIVE_REMOTE:
+        begin
+          Drive^.DriveType := dtNetwork;
+          Drive^.DriveLabel := mbGetRemoteFileName(Drv);
+        end;
+    end;
+
   // Try to close CD/DVD drive
   if (Drive^.DriveType = dtOptical) and
      TryMount and (not mbDriveReady(Drv)) then

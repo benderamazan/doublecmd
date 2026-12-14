@@ -46,6 +46,7 @@ jobs:
           call install\windows\install.bat
           if not exist "%DC_INSTALL_DIR%\doublecmd.exe" exit /b 1
           if not exist "%DC_INSTALL_DIR%\winpty-agent.exe" exit /b 1
+          if "${{ matrix.flavor }}"=="faststart" copy install\windows\FastStart-Timing.cmd "%DC_INSTALL_DIR%\"
           mkdir output
           7z a -tzip -mx=7 "output\DoubleCommander-1.3.0-Windows-x64-${{ matrix.flavor }}.zip" "%DC_INSTALL_DIR%" || exit /b 1
           7z t output\*.zip || exit /b 1
@@ -80,7 +81,12 @@ jobs:
           if-no-files-found: error
 
   startup:
-    name: Launch packaged builds and test a five-second drive delay
+    name: Launch and slow disk (${{ matrix.first }} first, trial ${{ matrix.trial }})
+    strategy:
+      fail-fast: false
+      matrix:
+        first: [Baseline, Candidate]
+        trial: [1, 2]
     needs: build
     runs-on: windows-latest
     timeout-minutes: 8
@@ -101,4 +107,4 @@ jobs:
           Copy-Item "$env:RUNNER_TEMP/faststart" "$env:RUNNER_TEMP/simulation" -Recurse
           Copy-Item bundles/simulation-only/doublecmd.exe "$env:RUNNER_TEMP/simulation/doublecmd/doublecmd.exe" -Force
           ./.github/scripts/test_faststart.ps1 -Baseline "$env:RUNNER_TEMP/baseline/doublecmd/doublecmd.exe" `
-            -Candidate "$env:RUNNER_TEMP/faststart/doublecmd/doublecmd.exe" -Simulated "$env:RUNNER_TEMP/simulation/doublecmd/doublecmd.exe"
+            -Candidate "$env:RUNNER_TEMP/faststart/doublecmd/doublecmd.exe" -Simulated "$env:RUNNER_TEMP/simulation/doublecmd/doublecmd.exe" -First "${{ matrix.first }}"

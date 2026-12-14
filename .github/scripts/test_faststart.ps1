@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][string] $Baseline,
     [Parameter(Mandatory)][string] $Candidate,
-    [Parameter(Mandatory)][string] $Simulated
+    [Parameter(Mandatory)][string] $Simulated,
+    [ValidateSet('Baseline','Candidate')][string] $First = 'Baseline'
 )
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Run on Windows with pwsh.' }
@@ -48,7 +49,7 @@ public static class DCWindow {
 '@
 [void][DCWindow]::Find(-1) # initialize the probe outside both timers
 
-function Measure-DCStartup([string] $Build, [int] $Trial, [switch] $Delay) {
+function Measure-DCStartup([string] $Build, [int] $Trial, [switch] $Delay, [switch] $WaitForDetails) {
     $exe = if ($Delay) { (Resolve-Path -LiteralPath $Simulated).Path } else { $programs[$Build] }
     $config = Join-Path $temp $Build
     $debugFile = Join-Path $temp "$Build-$Trial.log"
@@ -77,7 +78,8 @@ function Measure-DCStartup([string] $Build, [int] $Trial, [switch] $Delay) {
         if (-not [DCWindow]::Ping($hwnd)) { throw 'Window did not respond on show' }
         $ready = $timer.ElapsedMilliseconds
         # Allow queued callbacks to run before checking UI responsiveness again.
-        if ($Trial -eq 0) { Start-Sleep -Milliseconds 1500 }
+        if ($WaitForDetails) { Start-Sleep -Milliseconds 6200 }
+        elseif ($Trial -eq 0) { Start-Sleep -Milliseconds 1500 }
         else { Start-Sleep -Milliseconds 450 }
         if (-not [DCWindow]::Ping($hwnd)) { throw 'Window stopped responding' }
         $closing = $timer.ElapsedMilliseconds
@@ -94,8 +96,15 @@ function Measure-DCStartup([string] $Build, [int] $Trial, [switch] $Delay) {
             if ($text -match 'FastStart: drive details applied') { $script:applied = $true }
             if ($Delay) {
                 if ($text -notmatch 'FastStart: drive delay 5000') { throw 'No evidence of test delay' }
-                if ($total -ge 5000) { throw "Launch through shutdown took $total ms with delayed scan" }
-                Write-Host "PASS: startup, two UI pings and shutdown in $total ms during 5000 ms drive delay"
+                if ($WaitForDetails) {
+                    if ($ready -ge 5000 -or $text -notmatch 'FastStart: drive details applied') {
+                        throw 'Drive details were not applied after a responsive launch'
+                    }
+                    Write-Host 'PASS: drive details applied after the simulated delay'
+                } else {
+                    if ($total -ge 5000) { throw "Launch through shutdown took $total ms with delayed scan" }
+                    Write-Host "PASS: startup, two UI pings and shutdown in $total ms during 5000 ms drive delay"
+                }
             }
         }
         return $ready
@@ -118,7 +127,7 @@ try {
     $applied = $false
     # First launch includes configuration creation. Report it separately.
     foreach ($i in 0..3) {
-        $order = if ($i % 2) { 'Candidate', 'Baseline' } else { 'Baseline', 'Candidate' }
+        $order = if (($i % 2 -eq 1) -xor ($First -eq 'Candidate')) { 'Candidate', 'Baseline' } else { 'Baseline', 'Candidate' }
         foreach ($build in $order) {
             $times[$build] += Measure-DCStartup $build $i
         }
@@ -140,6 +149,7 @@ try {
     [void]$leftTabs.AppendChild($clone)
     $xml.Save($tabs)
     [void](Measure-DCStartup 'Candidate' 4 -Delay)
+    [void](Measure-DCStartup 'Candidate' 5 -Delay -WaitForDetails)
     [xml]$saved = Get-Content -LiteralPath $tabs -Raw
     if ($saved.SelectSingleNode('//OpenedTabs/Left/ActiveTab').InnerText -ne '0') {
         throw 'An inactive tab was selected on startup'
